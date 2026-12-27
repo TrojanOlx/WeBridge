@@ -14,7 +14,7 @@ using System.Windows.Controls;
 
 internal sealed partial class WorkspaceWindow
 {
-    private const string ReleaseRepository = "Banan1cee/WeBridge";
+    private const string ReleaseRepository = "TrojanOlx/WeBridge";
     private const string LatestReleaseApi = "https://api.github.com/repos/" + ReleaseRepository + "/releases/latest";
     private const string ReleasesPage = "https://github.com/" + ReleaseRepository + "/releases";
     private const string AnnouncementsFeed = "https://raw.githubusercontent.com/" + ReleaseRepository + "/main/announcements.json";

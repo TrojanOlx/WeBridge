@@ -25,7 +25,14 @@ from conversation import group_mentions_only, routes, settings_at, option
 import group_behavior as groups
 from media_features import asr_runtime, section, sticker_enabled
 from wechat_accounts import account_directory
-sys.path[:0] = [str(ROOT / 'bridge'), str(ROOT / 'examples')]
+
+# The packaged application keeps the bridge modules beside this entry point,
+# while a source checkout keeps them under transport-source/.  Resolve both
+# layouts from the checkout instead of relying on the current working folder.
+_MODULE_ROOTS = ([ROOT / 'bridge', ROOT / 'examples'] if (ROOT / 'bridge').is_dir()
+                 else [ROOT / 'transport-source' / 'bridge',
+                       ROOT / 'transport-source' / 'examples', ROOT / 'vendor'])
+sys.path[:0] = [str(path) for path in _MODULE_ROOTS if path.is_dir()]
 
 import engine as bridge
 from chat_images import MAX_WAIT, RecentImages, select_image
@@ -37,7 +44,9 @@ from pat import looks_like_pat, parse_pat, targets_self
 # foreground sender. Both providers must pass the same checks before paste.
 bridge.WEBRIGE_UIA_ONLY = False
 bridge.WEBRIGE_NATIVE_UIA = False
-bridge.WEBRIGE_REQUIRE_WINDOW_OWNERSHIP = False
+# Keep the account-to-window proof enabled.  Standalone chat windows are
+# selected only after the verified account window has been established.
+bridge.WEBRIGE_REQUIRE_WINDOW_OWNERSHIP = True
 
 
 # The original bridge paths derive from the installation root. Its mutable files

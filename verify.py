@@ -3877,7 +3877,7 @@ with patch.object(entry,'settings_at',return_value={'wechatAccount':'owner'}), \
             code = ('import sys; sys.path.insert(0, "."); import bridge_entry as entry; '
                     'from wechatauto import WeChatDB, WeChatGUI; '
                     'assert entry.bridge.WEBRIGE_UIA_ONLY is False; '
-                    'assert entry.bridge.WEBRIGE_REQUIRE_WINDOW_OWNERSHIP is False; '
+                    'assert entry.bridge.WEBRIGE_REQUIRE_WINDOW_OWNERSHIP is True; '
                     'assert entry.bridge.WEBRIGE_NATIVE_UIA is False; '
                     'entry.WeBridge.warmup(None); '
                     'assert entry.bridge.BACKGROUND_SEND is False; '

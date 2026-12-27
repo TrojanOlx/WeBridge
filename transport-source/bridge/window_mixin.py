@@ -186,11 +186,13 @@ class WindowMixin:
             sw, sh = (win32api.GetSystemMetrics(0), win32api.GetSystemMetrics(1))
             rect = win32gui.GetWindowRect(hwnd)
             x, y, w, h = (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
-            tw, th = (min(1320, sw - 160), min(900, sh - 160))
-            need = w < 1080 or h < 760 or w > sw - 80 or (h > sh - 80) or (x < -20) or (y < -20) or (x + w > sw + 20) or (y + h > sh + 20)
-            if need:
-                win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, 40, 20, tw, th, win32con.SWP_SHOWWINDOW)
-                G.log('微信窗口调整：%dx%d @(%d,%d) → %dx%d（保证自动发送稳定）' % (w, h, x, y, tw, th))
+            outside = ((x < -20) or (y < -20) or (x + w > sw + 20) or (y + h > sh + 20))
+            if outside:
+                # Keep the user's size.  Resizing a WeChat 4.2 window can
+                # collapse its accessibility tree back to the shell window.
+                win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, 40, 20, 0, 0,
+                                      win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW)
+                G.log('微信窗口移回屏幕：%dx%d @(%d,%d) → @(%d,%d)' % (w, h, x, y, 40, 20))
                 G.time.sleep(0.8)
         except Exception as e:
             G.log_window_problem('调整微信窗口失败（继续发送）', e)

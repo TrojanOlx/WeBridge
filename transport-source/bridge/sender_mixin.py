@@ -103,6 +103,23 @@ PAT_FAIL_BACKOFF = 20.0    # 秒：失败后同一会话的退避，避免连续
 
 class SenderMixin:
 
+    def _focus_independent_chat(self, hwnd):
+        """Focus a standalone chat without leaving the main window on top."""
+        try:
+            import win32con
+            import win32gui
+            from window_activation import activate
+            main_hwnd = int(self.ACCOUNT.get('hwnd') or 0)
+            if main_hwnd and main_hwnd != hwnd:
+                win32gui.SetWindowPos(main_hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0,
+                                      win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+            activate(hwnd)
+            G.time.sleep(0.2)
+            return win32gui.GetForegroundWindow() == hwnd
+        except Exception as exc:
+            G.log('激活独立聊天窗口失败：', repr(exc))
+            return False
+
     def _find_independent_chat_uia(self, keys):
         """Bind UIA to an already-open standalone chat window for this target.
 
@@ -153,7 +170,10 @@ class SenderMixin:
         for hwnd, title in candidates:
             try:
                 driver = WeChatUIA(hwnd=hwnd)
-                if not driver.ensure_window() or driver.window_kind() != 'chat':
+                # Discovery must stay read-only.  The default wake path can
+                # steal the foreground and spend the whole send budget
+                # materializing a window that is not ready yet.
+                if not driver.ensure_window(wake=False) or driver.window_kind() != 'chat':
                     continue
                 current = (driver.current_chat() or '').strip()
                 if current and current.casefold() in wanted:
@@ -332,12 +352,9 @@ class SenderMixin:
             if standalone is not None:
                 u = standalone
                 G.log('UIA 发送绑定独立聊天窗口：', G.safe_name(who))
-                try:
-                    from window_activation import activate
-                    activate(independent_hwnd)
-                    G.time.sleep(0.2)
-                except Exception as exc:
-                    G.log('激活独立聊天窗口失败（继续尝试 UIA）：', repr(exc))
+                if not self._focus_independent_chat(independent_hwnd):
+                    operation.record('cancelled', 'uia_foreground_lost')
+                    return False
         try:
             if verified:
                 window = self.snapshot_win_state()
@@ -369,12 +386,10 @@ class SenderMixin:
                         u = standalone
                         opened = True
                         G.log('UIA 发送接管新建的独立聊天窗口：', G.safe_name(who))
-                        try:
-                            from window_activation import activate
-                            activate(standalone_hwnd)
-                            G.time.sleep(0.2)
-                        except Exception as exc:
-                            G.log('激活新建独立聊天窗口失败（继续尝试 UIA）：', repr(exc))
+                        independent_hwnd = standalone_hwnd
+                        if not self._focus_independent_chat(standalone_hwnd):
+                            operation.record('cancelled', 'uia_foreground_lost')
+                            return False
                 if not opened and not verified:
                     try:
                         u.back_to_chat_tab()
@@ -403,10 +418,15 @@ class SenderMixin:
                 if not window['hwnd'] or window['fg'] != window['hwnd']:
                     operation.record('cancelled', 'uia_foreground_lost')
                     return False
-            if verified:
+            if verified or independent_hwnd:
                 if hasattr(self, 'delivery_progress'):
                     self.delivery_progress('editor')
-                handled = self.send_verified_uia_text(u, text, who, username, keys, operation)
+                if independent_hwnd:
+                    handled = self.send_verified_uia_text(
+                        u, text, who, username, keys, operation,
+                        target_hwnd=independent_hwnd)
+                else:
+                    handled = self.send_verified_uia_text(u, text, who, username, keys, operation)
             else:
                 handled = operation.opaque('uia_send_text', lambda: u.send_text(text))
             if operation.result.status == 'submitted' and not is_blank(input_value(u)):
@@ -424,16 +444,26 @@ class SenderMixin:
             G.log_warn('UIA 发送异常：', repr(e))
         return False
 
-    def send_verified_uia_text(self, uia, text, who, username, aliases, operation):
+    def send_verified_uia_text(self, uia, text, who, username, aliases, operation, *, target_hwnd=None):
         import uiautomation as auto
         from send_input import ReplyClipboardError, editor_value, is_blank, reply_clipboard
         from wechatauto.uia_driver import WeChatUIA
 
-        hwnd = int(self.ACCOUNT.get('hwnd') or 0)
+        hwnd = int(target_hwnd or self.ACCOUNT.get('hwnd') or 0)
+
+        def window_state():
+            if not target_hwnd:
+                return self.snapshot_win_state()
+            try:
+                import win32gui
+                return {'hwnd': hwnd, 'fg': win32gui.GetForegroundWindow(), 'iconic': win32gui.IsIconic(hwnd)}
+            except Exception:
+                return {'hwnd': 0, 'fg': 0, 'iconic': False}
+
         # Qt may replace the editor immediately after opening a chat. Only
         # repeat discovery, never paste or submit, and never retry a real draft.
         for attempt in range(4):
-            window = self.snapshot_win_state()
+            window = window_state()
             if not hwnd or window['hwnd'] != hwnd or window['fg'] != hwnd or operation.expired():
                 operation.record('cancelled', 'uia_foreground_lost')
                 return False
@@ -454,7 +484,7 @@ class SenderMixin:
         editor_id = editor.GetRuntimeId()
 
         def window_current():
-            window = self.snapshot_win_state()
+            window = window_state()
             return bool(editor_id and window['hwnd'] == hwnd and window['fg'] == hwnd and not operation.expired())
 
         def target_current():
@@ -557,6 +587,14 @@ class SenderMixin:
                     bound = int(self.ACCOUNT.get('hwnd') or 0)
                     if (not bound or int(getattr(getattr(u, '_win', None), 'NativeWindowHandle', 0) or 0) != bound
                             or not self.wechat_window_alive()):
+                        u = None
+                if u is not None and getattr(G, 'uia_boot', None) is not None:
+                    hwnd = int(self.ACCOUNT.get('hwnd') or 0)
+                    pid = int(self.ACCOUNT.get('pid') or 0)
+                    state = G.uia_boot.tree_state(hwnd, timeout=1.0, account_window=True,
+                                                  verified=True, pid=pid) if hwnd else 'unreachable'
+                    if state != 'ok':
+                        G.log('UIA 重新热激活未通过控件树核验：%s' % state)
                         u = None
                 self.UIA_CACHE['u'] = u
             if u is not None:
