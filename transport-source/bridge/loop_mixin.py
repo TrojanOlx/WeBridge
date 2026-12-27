@@ -448,23 +448,25 @@ class LoopMixin:
                             with self.gui_lock:
                                 # 心跳只读缓存，_get_uia 可能热激活微信内存并重建控件树。
                                 _u = getattr(self.gui, '_uia', None) if self.gui is not None else None
+                            tree_ready = False
                             if _u is None:
                                 # 心跳只检查能力，不替用户把微信窗口弹出来。
                                 _ready = self.ensure_uia_ready(force=True, wake=False)
+                                tree_ready = bool(_ready.get('ok'))
                                 if _ready.get('ok') and self.gui is not None:
                                     with self.gui_lock:
                                         _u = getattr(self.gui, '_uia', None)
                                     if _u is not None:
                                         misses = 0
                                         gate_logged = False
-                                if _u is None:
+                                if _u is None and not tree_ready:
                                     misses += 1
                                 # 无实际发送任务时不强制重建驱动，避免巡检把最小化微信卡死。
                             else:
                                 misses = 0
                                 gate_logged = False
                             self.UIA_CACHE['u'] = _u
-                            uia_now = _u is not None
+                            uia_now = _u is not None or tree_ready
                     except Exception:
                         misses += 1
                         uia_now = self.UIA_CACHE.get('u') is not None
