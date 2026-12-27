@@ -103,6 +103,65 @@ PAT_FAIL_BACKOFF = 20.0    # 秒：失败后同一会话的退避，避免连续
 
 class SenderMixin:
 
+    def _find_independent_chat_uia(self, keys):
+        """Bind UIA to an already-open standalone chat window for this target.
+
+        WeChat 4.x can keep a conversation in a separate top-level window. The
+        receiver and the normal GUI driver are intentionally bound to the main
+        window, but sending through that driver cannot reach the standalone
+        editor. Resolve the exact visible chat window by title and bind a
+        short-lived UIA driver to it for this send only.
+        """
+        try:
+            import win32gui
+            import win32process
+            from wechatauto.uia_driver import WeChatUIA
+        except Exception:
+            return None, 0
+
+        main_hwnd = int(self.ACCOUNT.get('hwnd') or 0)
+        if not main_hwnd or not win32gui.IsWindow(main_hwnd):
+            return None, 0
+        try:
+            pid = win32process.GetWindowThreadProcessId(main_hwnd)[1]
+        except Exception:
+            return None, 0
+
+        wanted = {str(key).strip().casefold() for key in keys if key}
+        if not wanted:
+            return None, 0
+        candidates = []
+
+        def collect(hwnd, _):
+            if hwnd == main_hwnd or not win32gui.IsWindowVisible(hwnd):
+                return True
+            try:
+                if win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
+                    return True
+                title = (win32gui.GetWindowText(hwnd) or '').strip()
+                if title and title.casefold() in wanted:
+                    candidates.append((hwnd, title))
+            except Exception:
+                pass
+            return True
+
+        try:
+            win32gui.EnumWindows(collect, None)
+        except Exception:
+            return None, 0
+
+        for hwnd, title in candidates:
+            try:
+                driver = WeChatUIA(hwnd=hwnd)
+                if not driver.ensure_window() or driver.window_kind() != 'chat':
+                    continue
+                current = (driver.current_chat() or '').strip()
+                if current and current.casefold() in wanted:
+                    return driver, hwnd
+            except Exception as exc:
+                G.log('独立聊天窗口 UIA 探测失败：', repr(exc))
+        return None, 0
+
     def bg_send(self, text, chat_display_name, chat_username=''):
         """零焦点通道：用窗口消息打字 + 点发送，全程不抢前台。
 
@@ -267,6 +326,18 @@ class SenderMixin:
         if G.BACKGROUND_SEND and not verified:
             self.install_quiet_uia(u)
         keys = self.aliases_for(username, who) if username else [who]
+        independent_hwnd = 0
+        if not verified:
+            standalone, independent_hwnd = self._find_independent_chat_uia(keys)
+            if standalone is not None:
+                u = standalone
+                G.log('UIA 发送绑定独立聊天窗口：', G.safe_name(who))
+                try:
+                    from window_activation import activate
+                    activate(independent_hwnd)
+                    G.time.sleep(0.2)
+                except Exception as exc:
+                    G.log('激活独立聊天窗口失败（继续尝试 UIA）：', repr(exc))
         try:
             if verified:
                 window = self.snapshot_win_state()
@@ -289,6 +360,21 @@ class SenderMixin:
                 # mode let the live identity check below wait for a late title
                 # instead of opening the same conversation a second time.
                 opened = u.open_chat(keys)
+                if not opened and not verified:
+                    # Searching from the main window can create a new
+                    # standalone chat window. Re-scan after the click before
+                    # falling back to the main-window recovery path.
+                    standalone, standalone_hwnd = self._find_independent_chat_uia(keys)
+                    if standalone is not None:
+                        u = standalone
+                        opened = True
+                        G.log('UIA 发送接管新建的独立聊天窗口：', G.safe_name(who))
+                        try:
+                            from window_activation import activate
+                            activate(standalone_hwnd)
+                            G.time.sleep(0.2)
+                        except Exception as exc:
+                            G.log('激活新建独立聊天窗口失败（继续尝试 UIA）：', repr(exc))
                 if not opened and not verified:
                     try:
                         u.back_to_chat_tab()

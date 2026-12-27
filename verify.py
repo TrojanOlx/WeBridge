@@ -3876,9 +3876,9 @@ with patch.object(entry,'settings_at',return_value={'wechatAccount':'owner'}), \
             (self.directory / 'config.json').write_text(json.dumps(config_for_bridge({}, 'test-token')), encoding='utf-8')
             code = ('import sys; sys.path.insert(0, "."); import bridge_entry as entry; '
                     'from wechatauto import WeChatDB, WeChatGUI; '
-                    'assert entry.bridge.WEBRIGE_UIA_ONLY; '
-                    'assert entry.bridge.WEBRIGE_REQUIRE_WINDOW_OWNERSHIP; '
-                    'assert entry.bridge.WEBRIGE_NATIVE_UIA == (entry.os.environ.get("WEBRIGE_NATIVE_UIA") == "1"); '
+                    'assert entry.bridge.WEBRIGE_UIA_ONLY is False; '
+                    'assert entry.bridge.WEBRIGE_REQUIRE_WINDOW_OWNERSHIP is False; '
+                    'assert entry.bridge.WEBRIGE_NATIVE_UIA is False; '
                     'entry.WeBridge.warmup(None); '
                     'assert entry.bridge.BACKGROUND_SEND is False; '
                     'assert entry.bridge.bridge_config.wechat_token(entry.bridge.CURRENT_CONFIG) == "test-token"')

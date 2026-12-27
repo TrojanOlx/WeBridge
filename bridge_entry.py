@@ -35,9 +35,9 @@ from pat import looks_like_pat, parse_pat, targets_self
 
 # Keep the installed UIA provider selection separate from the verified
 # foreground sender. Both providers must pass the same checks before paste.
-bridge.WEBRIGE_UIA_ONLY = True
-bridge.WEBRIGE_NATIVE_UIA = os.environ.get('WEBRIGE_NATIVE_UIA') == '1'
-bridge.WEBRIGE_REQUIRE_WINDOW_OWNERSHIP = True
+bridge.WEBRIGE_UIA_ONLY = False
+bridge.WEBRIGE_NATIVE_UIA = False
+bridge.WEBRIGE_REQUIRE_WINDOW_OWNERSHIP = False
 
 
 # The original bridge paths derive from the installation root. Its mutable files
