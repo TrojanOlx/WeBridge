@@ -580,6 +580,18 @@ class SenderMixin:
                     self.UIA_CACHE['u'] = None
                 G.log('UIA 重新热激活跳过（微信主窗当前不存在）')
                 return False
+            if getattr(G, 'uia_boot', None) is not None:
+                bound = int(self.ACCOUNT.get('hwnd') or 0)
+                if bound:
+                    bootstrap = G.uia_boot.ensure(
+                        prefer_hwnd=bound,
+                        log=G.log,
+                        strict=True,
+                        wake=True,
+                    )
+                    if not bootstrap.get('ok'):
+                        G.log('UIA gate 物化失败：%s' % G.uia_boot.describe(bootstrap))
+                        return False
             with self.gui_lock:
                 self.UIA_CACHE['u'] = None
                 u = self.gui._get_uia(refresh=True)

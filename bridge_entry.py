@@ -79,9 +79,27 @@ moments.MomentsReader = DisabledMoments
 
 class WeBridge(BridgeRuntime):
     def warmup(self):
-        # Heartbeat already observes the window. Starting a second provider
-        # probe here races it and can toggle WeChat while the user is typing.
-        bridge.log('[delivery] stage=warmup probe=passive')
+        # The heartbeat deliberately performs a read-only probe. That is safe
+        # while the user is working, but it cannot materialize WeChat 4.2's
+        # accessibility tree when the gate starts at zero. Do one guarded
+        # repair after the account window has been verified.
+        bridge.log('[delivery] stage=warmup probe=active')
+        for attempt in range(3):
+            try:
+                if not self.selected_window_ready():
+                    bridge.log('[delivery] stage=warmup account=waiting')
+                else:
+                    result = self.ensure_uia_ready(force=True, wake=True)
+                    bridge.log('[delivery] stage=warmup uia=%s reason=%s' %
+                               (bool(result.get('ok')), result.get('res', {}).get('reason')))
+                    if result.get('ok'):
+                        return
+                    if result.get('res', {}).get('reason') in {'denied', 'no_candidates'}:
+                        return
+            except Exception as exc:
+                bridge.log('[delivery] stage=warmup uia=exception %s' % type(exc).__name__)
+            if attempt < 2:
+                time.sleep(1.5)
 
     def delivery_progress(self, phase):
         """Only report stage names. Never retry an input because reporting failed."""

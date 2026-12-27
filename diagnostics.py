@@ -88,7 +88,7 @@ def chat_control_counts(hwnd, pid):
 
 
 def uia_probe(handle, selected, directory='', expected_pid=0):
-    """Inspect the bound HWND, or discover the selected account read-only when stopped."""
+    """Inspect the bound HWND and repair a verified WeChat UIA shell once."""
     import psutil
     import win32gui
     import win32process
@@ -142,6 +142,15 @@ def uia_probe(handle, selected, directory='', expected_pid=0):
         return {'ok': False, 'detail': '读取控件时微信窗口已经变化，请重新检查。'}
     if state == 'login':
         return {'ok': False, 'detail': '当前窗口是微信登录页，请登录所选账号并打开聊天主窗口。'}
+    repair_reason = ''
+    if state == 'shell':
+        repair = uia_boot.ensure(prefer_hwnd=hwnd, strict=True, wake=True)
+        if repair.get('ok'):
+            evidence = {}
+            state = uia_boot.tree_state(hwnd, timeout=1.5, account_window=True,
+                                        verified=True, pid=pid, evidence=evidence)
+        else:
+            repair_reason = str(repair.get('reason') or 'not_materialized')
     if state == 'shell':
         try:
             counts = chat_control_counts(hwnd, pid)
@@ -154,7 +163,9 @@ def uia_probe(handle, selected, directory='', expected_pid=0):
             elif counts.get('native_providers') == 0:
                 detail = '账号已核验，Windows 只读到窗口外壳，微信没有提供原生 UIA 控件。'
             detail += '检测到 %d 个编辑框、%d 个列表。' % (counts['editors'], counts['lists'])
-        return {'ok': False, 'fallback': True, 'controls': counts, 'detail': detail + '桥接收到新消息时会重新检查，控件不可用时暂停发送。'}
+        return {'ok': False, 'fallback': True, 'controls': counts,
+                'detail': detail + ' UIA 物化未成功（%s），桥接收到新消息时会重新检查。'
+                % (repair_reason or 'not_materialized')}
     if state != 'ok':
         return {'ok': False, 'detail': '未能读取微信控件，请确认微信主窗口可用后重试。'}
     if evidence.get('chatEditor'):
