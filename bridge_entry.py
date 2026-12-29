@@ -609,10 +609,29 @@ class WeBridge(BridgeRuntime):
             kind = item.get('delivery', 'reply')
             if kind == 'pat':
                 return bool(self.media_allowed(identifier) and self.send_pat(name, target))
-            if kind == 'voice' and self.media_allowed(identifier):
+            if kind == 'voice':
+                if not self.media_allowed(identifier):
+                    return False
                 outcome = {}
-                if self.send_voice_reply(text, name, target, cancelled=lambda: not self.media_allowed(identifier), outcome=outcome):
-                    return SendResult('uncertain', 'voice_may_have_sent', True)
+                db = self.db
+                def capture_baseline():
+                    if self.db is not db:
+                        raise RuntimeError('语音发送前微信账号已变化')
+                    outcome.update(identity=db_identity(db), baseline=watermark(db, target))
+
+                attempted = self.send_voice_reply(text, name, target, cancelled=lambda: not self.media_allowed(identifier),
+                                                  outcome=outcome, before_recording=capture_baseline)
+                if not attempted:
+                    return SendResult('not_sent', 'voice_not_sent')
+                if outcome.get('Status') != 'sent_unconfirmed' or 'baseline' not in outcome:
+                    return SendResult('uncertain', 'receipt_unavailable', True)
+                self.delivery_progress('receipt')
+                proof = confirm_delivery(db, target, outcome['baseline'], outcome['identity'],
+                                         lambda: self.db is db and self.media_allowed(identifier), voice=True)
+                bridge.log('[delivery] stage=voice_receipt result=' + proof['status'])
+                if proof['status'] == 'confirmed':
+                    return True
+                return SendResult('uncertain', 'receipt_missing', True)
             if kind == 'sticker':
                 if not self.media_allowed(identifier):
                     return False

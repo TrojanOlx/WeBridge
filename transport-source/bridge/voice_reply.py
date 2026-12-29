@@ -176,7 +176,7 @@ def deliver(root, text, hwnd, prepare, log, allow_foreground=None, cancelled=Non
                     result.get("HttpStatus", "-"), result.get("HeadersMs", "-"), result["RequestMs"]))
             if outcome is not None:
                 outcome.update(Status=status, Error=str(result.get("Error", "")))
-            log("自动语音：", status, result.get("Error", ""))
+            log("自动语音：", status, "后台按钮" if result.get("Background") else "", result.get("Error", ""))
             return status in ("sent_unconfirmed", "uncertain")
         if outcome is not None:
             outcome.update(Status="uncertain" if released else "failed", Error="未收到语音工作进程结果")

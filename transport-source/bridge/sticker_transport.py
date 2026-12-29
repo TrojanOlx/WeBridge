@@ -265,7 +265,7 @@ def _outgoing(db, message, own_username):
 
 
 def confirm_delivery(db, username, baseline, identity, gate, timeout=5.0,
-                     clock=time.monotonic, sleep=time.sleep, marker=None, strict=False, text=None):
+                     clock=time.monotonic, sleep=time.sleep, marker=None, strict=False, text=None, voice=False):
     deadline = clock() + timeout
     while True:
         if not gate():
@@ -276,7 +276,14 @@ def confirm_delivery(db, username, baseline, identity, gate, timeout=5.0,
             messages = db.get_new_messages(username, since_seq=baseline, limit=30)
             fresh = [m for m in messages if int(m.get('sort_seq') or 0) > baseline
                      and _outgoing(db, m, identity[1])]
-            if text is not None:
+            if voice:
+                voices = [m for m in fresh if m.get('local_type') == 34 or m.get('type') == '语音']
+                if len(voices) == 1:
+                    return result('confirmed')
+                if len(voices) > 1:
+                    return result('unconfirmed', 'multiple outgoing voice messages; do not retry')
+                fresh = []  # Never accept text, an audio attachment or a sticker as a voice receipt.
+            elif text is not None:
                 exact = [m for m in fresh if (m.get('type') == '文本' or m.get('local_type') == 1)
                          and str(m.get('content') or '').strip() == text.strip()]
                 if len(exact) == 1:

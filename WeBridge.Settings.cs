@@ -455,7 +455,7 @@ internal sealed partial class WorkspaceWindow
         FillVoicePicker(voiceDevicePicker, voiceDevices, Text(reply, "Device"));
         Field(speech, "虚拟声卡的播放设备", voiceDevicePicker);
         var shortcut = new ComboBox { IsEditable = true };
-        foreach (string key in new[] { "Ctrl+Alt", "Ctrl+Shift", "Alt+Shift" }) shortcut.Items.Add(Choice(key, key));
+        foreach (string key in new[] { "右 Alt", "Ctrl+Alt", "Ctrl+Shift", "Alt+Shift" }) shortcut.Items.Add(Choice(key, key));
         Pick(shortcut, Text(reply, "RecordingHotkey", "Ctrl+Alt"));
         shortcut.Text = Text(reply, "RecordingHotkey", "Ctrl+Alt");
         Field(speech, "微信发语音快捷键", shortcut);

@@ -16,6 +16,7 @@ STATES = {'queued': '待发送', 'sending': '发送中', 'sent': '微信已确�
 KINDS = {'reply': '文字', 'file': '文件', 'voice': '语音', 'file_feedback': '文件状态提示',
          'engine_feedback': '引擎状态提示', 'sticker': '表情包'}
 NOTES = {
+    'voice_not_sent': '微信语音未发出。请检查虚拟声卡、微信麦克风、发语音快捷键和前台会话。未改发附件或文字。',
     'restricted_desktop': '当前桥接的 Windows 权限低于普通桌面，无法可靠操作微信。请退出 WeBridge，从安装目录直接打开后重试。',
     'wechat_obscured': '微信账号已核验，但会话标题或输入框被遮挡，未执行发送。请让微信主窗口完整显示在前台。',
     'wechat_draft_present': '微信目标会话中已有草稿，已保留原文，本条未发出。请先处理草稿。',

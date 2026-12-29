@@ -22,7 +22,7 @@ from scoped_agent import access_level, agent_reply
 import delivery_status as delivery
 import group_behavior as groups
 from computer_tasks import ComputerTasks, builtin as computer_intent, local_action
-from media_features import choose_sticker, choose_voice, sticker_enabled, voice_config
+from media_features import choose_sticker, choose_voice, sticker_enabled, voice_config, voice_requested
 from persona_engine import compose
 from reply_format import wechat_bubbles
 from wechat_accounts import account_directory, account_wxid
@@ -1124,6 +1124,8 @@ class ConversationService:
         if row['chat'] == PREVIEW:
             return None, []
         text = row['text']
+        if voice_requested(text):
+            return None, []
         owner = self.owner_turn(settings, row)
         workbuddy = settings.get('engine') == 'workbuddy'
         attachment = self.store.recent_attachment(row, workbuddy=workbuddy)
@@ -1251,6 +1253,8 @@ class ConversationService:
                 return {'ok': True, 'message': '本机 CPU 型号：' + model} if model else failure('本机没有返回处理器型号。')
             if not active_wechat or self.stop.is_set():
                 return failure('当前没有可用的微信会话。')
+            if name in ('send_file', 'library_send') and voice_requested(row['text']):
+                return failure('本轮请求的是微信语音条。只回复要说的内容，由桥接录音发送，禁止发送附件。')
             if name == 'ocr':
                 if self.exchange is None:
                     return failure('本轮没有可用的图片。请先在当前微信会话发图。')
@@ -1829,6 +1833,9 @@ class ConversationService:
                                 '本轮未匹配文件时只需问关键词，不递归搜索整盘。'
                                 '明确请求发朋友圈时按当前人设写正文并调用 publish_moment。以工具实际结果回复。'
                                 '私聊用户明确说「拍我一下」时调用 pat。收到微信拍一拍事件时自带回拍逻辑。')
+            if voice_requested(row['text']):
+                guidance.append('本轮请求微信语音条。只写一段简短自然、可直接朗读的回复，控制在 100 字内。'
+                                '语音合成与录音由桥接处理。不要生成文件、调用发送工具、申请电脑权限或声称已发送。')
             if search := search_guidance(engine, capability):
                 guidance.append(search)
             if not owner and engine == 'workbuddy' and any(item['mime'].startswith('image/') for item in incoming):

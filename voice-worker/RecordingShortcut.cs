@@ -10,6 +10,8 @@ public sealed record RecordingShortcut(ushort[] Keys, string Label)
     public static RecordingShortcut Parse(string value)
     {
         if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("请填写微信录音快捷键，例如 Ctrl+Alt");
+        if (Regex.IsMatch(value.Trim(), @"^(?:右\s*Alt|RAlt|Right\s*Alt)$", RegexOptions.IgnoreCase))
+            return new RecordingShortcut(new ushort[] { 0xA5 }, "右 Alt");
         var tokens=value.Split('+').Select(s=>s.Trim()).ToArray();
         if(tokens.Length>4||tokens.Any(string.IsNullOrEmpty))throw new ArgumentException("快捷键格式无效");
         var modifiers=new HashSet<ushort>(); ushort? main=null; string mainLabel=null;

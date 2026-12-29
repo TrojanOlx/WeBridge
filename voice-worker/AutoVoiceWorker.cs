@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -60,8 +59,6 @@ public static class AutoVoiceWorker
 {
     public sealed record Job(string Text, long Hwnd);
     public sealed record Go(string Chat);
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     public static bool ValidPath(string root, string file)
     {
         var dir=Path.GetFullPath(Path.Combine(root,"data","voice-send-jobs"));
@@ -96,13 +93,11 @@ public static class AutoVoiceWorker
             var go=JsonSerializer.Deserialize<Go>(File.ReadAllText(path+".go"));
             if(!AutoVoiceSettings.Load(root).Enabled)throw new Exception("自动语音已关闭");
             var hwnd=(IntPtr)job.Hwnd;
-            ShowWindow(hwnd,9);SetForegroundWindow(hwnd);await Task.Delay(200,cancel.Token);
-            var target=VoiceSendEngine.Capture(shortcut.Label);
-            if(target.Hwnd!=hwnd||target.Chat!=go.Chat)throw new Exception("目标窗口或会话校验失败");
+            var target=VoiceSendEngine.Capture(hwnd,go.Chat,shortcut);
             // From here on, failure is uncertain: never automatically send text again.
             recording=true;
             await VoiceSendEngine.Play(audio,settings.Device,target,cancel.Token,shortcut.Label);
-            File.WriteAllText(path+".result",JsonSerializer.Serialize(new {Status="sent_unconfirmed",metrics.RequestMs,metrics.HeadersMs,metrics.HttpStatus}));
+            File.WriteAllText(path+".result",JsonSerializer.Serialize(new {Status="sent_unconfirmed",target.Background,metrics.RequestMs,metrics.HeadersMs,metrics.HttpStatus}));
             return 0;
         }
         catch(Exception ex)

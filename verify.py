@@ -3885,6 +3885,68 @@ with patch.object(entry,'settings_at',return_value={'wechatAccount':'owner'}), \
             subprocess.run([str(stage / 'python/python.exe'), '-B', '-c', code], cwd=stage,
                            env=dict(os.environ, WEBRIGE_BRIDGE_DATA=str(self.directory)), check=True, timeout=25)
 
+    def test_voice_request_does_not_authorize_an_attachment(self):
+        settings = json.loads(self.settings.read_text(encoding='utf-8'))
+        settings['voiceSend'] = {'Enabled': True, 'Private': True, 'Probability': 0}
+        self.settings.write_text(json.dumps(settings), encoding='utf-8')
+        attempts = []
+        def answer(files):
+            attempts.append(self.service.tool_action({'name': 'send_file', 'arguments': {'path': 'test.wav'}}))
+            return '微信语音测试'
+        self.harness.action = answer
+        self.incoming(text='你可以发个语音给我么？')
+        job = self.until(lambda: self.request('/api/reminders/due')['items'])[0]
+        self.assertEqual((job['delivery'], job['text']), ('voice', '微信语音测试'))
+        self.assertFalse(attempts[0]['ok'])
+        self.assertIn('微信语音条', self.harness.turns[-1][3])
+        self.assertNotIn('outputDirectory', self.harness.turns[-1][3])
+        self.request('/api/reminders/ack', {'id': job['id'], 'ok': False, 'error': 'voice_not_sent'})
+        self.assertEqual(self.request('/api/reminders/due')['items'], [])
+        for text in ('发个语音文件给我', '发一段语音保存为MP3', '不用语音回复我', '如何保存语音消息'):
+            self.assertFalse(choose_voice(settings, text, False, '你好'), text)
+        for text in ('发我一条微信语音', '发一个语音', '用语音回复我'):
+            self.assertTrue(choose_voice(settings, text, False, '你好'), text)
+
+    def test_voice_preparation_uses_only_the_bound_chat_and_preserves_drafts(self):
+        from importlib import import_module
+        from unittest.mock import Mock
+        engine, bg = Mock(), Mock()
+        engine.voice_reply.deliver.side_effect = lambda root, text, hwnd, prepare, *a, **kw: prepare()
+        modules = {'engine': engine, 'bg_sender': bg}
+        with patch.object(sys, 'path', [str(ROOT / 'transport-source/bridge'), *sys.path]), patch.dict(sys.modules, modules):
+            sys.modules.pop('voice_mixin', None)
+            mixin = import_module('voice_mixin').VoiceMixin
+            runtime = Mock(ACCOUNT={'hwnd': 32}, gui_lock=threading.Lock())
+            runtime.aliases_for.return_value = ['Target']
+            def attempt():
+                return mixin.send_voice_reply(runtime, 'test', 'Target', 'target-id')
+            ready = dict(chat='Target', value='\n', rows=[])
+            bg.read_ui.return_value = ready
+            self.assertEqual(attempt(), 'Target')
+            for info in (dict(ready, value='draft'), dict(ready, value=None), dict(ready, chat=None),
+                         dict(ready, chat='other', rows=[('Target', 1), ('Target', 2)])):
+                bg.read_ui.return_value = info
+                self.assertFalse(attempt())
+            bg.open_chat.assert_not_called()
+            bg.read_ui.side_effect = [dict(ready, chat='other', rows=[('Target', 1)]), ready]
+            self.assertEqual(attempt(), 'Target')
+            bg.open_chat.assert_called_once()
+            runtime.new_window_driver.assert_not_called()
+
+    def test_voice_receipt_only_accepts_a_unique_new_outgoing_voice(self):
+        from unittest.mock import Mock
+        with patch.object(sys, 'path', [str(ROOT / 'transport-source/bridge'), *sys.path]):
+            from sticker_transport import confirm_delivery
+        db = Mock(account='account', wxid='owner')
+        voice = dict(local_type=34, sender_username='owner', sort_seq=11)
+        for rows, expected in (([voice], 'confirmed'), ([voice, dict(voice, sort_seq=12)], 'unconfirmed'),
+                               ([dict(voice, sender_username='other'), dict(voice, sort_seq=10),
+                                 dict(voice, local_type=1, type='文本'), dict(voice, local_type=49, type='文件'),
+                                 dict(voice, local_type=3, type='图片')], 'unconfirmed')):
+            db.get_new_messages.return_value = rows
+            result = confirm_delivery(db, 'chat', 10, ('account', 'owner'), lambda: True, timeout=0, voice=True)
+            self.assertEqual(result['status'], expected)
+
     def test_reply_media_respects_permissions_and_order(self):
         settings = json.loads(self.settings.read_text(encoding='utf-8'))
         settings['voiceSend'] = {'Enabled': True, 'Private': True, 'Groups': False, 'Probability': 100}

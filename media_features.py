@@ -9,7 +9,10 @@ import tempfile
 
 
 STICKER_TYPES = {'.png', '.jpg', '.jpeg', '.gif', '.webp'}
-VOICE_REQUEST = re.compile(r'(?:(?:发|来|回复|说)(?:给我|一条|一段|一句|个|点)?\s*语音|用语音(?:回|说|讲))')
+VOICE_REQUEST = re.compile(
+    r'(?:发(?:送)?|来|回复|说)(?:给我|我)?\s*(?:一?[条段句个]|点)?\s*(?:微信)?语音'
+    r'|用(?:微信)?语音(?:回|说|讲|聊)|(?:微信)?语音(?:回我|回复我)')
+VOICE_FILE = re.compile(r'(?:语音|音频|录音)(?:的)?(?:文件|附件)|(?<![a-z])(?:wav|mp3|m4a|aac|ogg|flac|silk)(?![a-z])', re.I)
 VOICE_NEGATIVE = re.compile(r'(?:别|不用|不要|取消).{0,10}语音|(?:只用|用)(?:文字|文本)')
 
 
@@ -50,11 +53,18 @@ def sync_voice(state, settings):
         Path(output.name).unlink(missing_ok=True)
 
 
+def voice_requested(incoming):
+    # "发个" by itself also matches the file planner's broad SEND pattern.
+    return bool(VOICE_REQUEST.search(incoming) and not VOICE_NEGATIVE.search(incoming)
+                and not VOICE_FILE.search(incoming))
+
+
 def choose_voice(settings, incoming, group, reply, rng=random.random):
     config = voice_config(settings)
     return (config['Enabled'] and config.get('Groups' if group else 'Private', True) is True
             and len(reply) <= 450 and not VOICE_NEGATIVE.search(incoming)
-            and (bool(VOICE_REQUEST.search(incoming)) or rng() * 100 < config['Probability']))
+            and not VOICE_FILE.search(incoming)
+            and (voice_requested(incoming) or rng() * 100 < config['Probability']))
 
 
 def sticker_enabled(settings, group):
